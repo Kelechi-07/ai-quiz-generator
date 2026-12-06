@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Edit question{% endblock %}
+{% block content %}
+<a class="small text-decoration-none" href="{{ url_for('main.view_document', doc_id=question.document_id) }}">&larr; Back to questions</a>
+<h1 class="h4 my-3">Edit question</h1>
+
+<form method="post" class="card shadow-sm"><div class="card-body">
+  <div class="mb-3">
+    <label class="form-label" for="text">Question</label>
+    <textarea class="form-control" id="text" name="text" rows="3" required>{{ form.get('text', question.text) }}</textarea>
+  </div>
+
+  {% for letter in ['A', 'B', 'C', 'D'] %}
+    <div class="mb-2">
+      <label class="form-label" for="option_{{ letter|lower }}">Option {{ letter }}</label>
+      <input class="form-control" type="text" id="option_{{ letter|lower }}" name="option_{{ letter|lower }}"
+             value="{{ form.get('option_' ~ letter|lower, question.options[letter]) }}" required>
+    </div>
+  {% endfor %}
+
+  {% set current = form.get('correct_answer', question.correct_answer) %}
+  <div class="mb-3 mt-3">
+    <label class="form-label" for="correct_answer">Correct answer</label>
+    <select class="form-select" id="correct_answer" name="correct_answer">
+      {% for letter in ['A', 'B', 'C', 'D'] %}
+        <option value="{{ letter }}" {% if current == letter %}selected{% endif %}>{{ letter }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label" for="explanation">Explanation</label>
+    <textarea class="form-control" id="explanation" name="explanation" rows="2">{{ form.get('explanation', question.explanation) }}</textarea>
+  </div>
+
+  <button class="btn btn-primary" type="submit">Save changes</button>
+  <a class="btn btn-outline-secondary" href="{{ url_for('main.view_document', doc_id=question.document_id) }}">Cancel</a>
+</div></form>
+{% endblock %}

@@ -18,6 +18,7 @@ DEFAULT_MODEL = "gemini-3.8-flash"
 CHUNK_SIZE = 6000   # characters of notes sent per AI request
 MAX_CHUNKS = 4      # limit requests so the free quota lasts
 MAX_ATTEMPTS = 2    # retries when the AI returns unusable output
+REQUEST_TIMEOUT_MS = 90000 # give up on the AI after 90 seconds
 
 PROMPT_TEMPLATE = """You are an expert teacher writing a multiple-choice quiz.
 
@@ -128,28 +129,44 @@ class BaseQuestionGenerator(ABC):
 class GeminiGenerator(BaseQuestionGenerator):
     """Generates questions with Google's Gemini API."""
 
+    API_ATTEMPTS = 2  # one automatic retry when Google's servers hiccup
+
     def __init__(self, api_key=None, model=None):
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
         self.model = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
         if not self.api_key:
             raise GenerationError(
                 "GEMINI_API_KEY is missing. Add it to your .env file.")
-        self.client = genai.Client(api_key=self.api_key)
+        self.client = genai.Client(
+            api_key=self.api_key,
+            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
+        )
 
     def _call_ai(self, prompt):
-        try:
-            response = self.client.models.generate_content(
-                model=self.model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.4,
-                    response_mime_type="application/json",
-                    response_schema=RESPONSE_SCHEMA,
-                ),
-            )
-        except Exception as error:
-            raise GenerationError(self._friendly_error(error)) from error
-        return response.text or ""
+        import time
+
+        for attempt in range(1, self.API_ATTEMPTS + 1):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.4,
+                        response_mime_type="application/json",
+                        response_schema=RESPONSE_SCHEMA,
+                    ),
+                )
+                return response.text or ""
+            except Exception as error:
+                if attempt < self.API_ATTEMPTS and self._is_temporary(error):
+                    time.sleep(3)
+                    continue
+                raise GenerationError(self._friendly_error(error)) from error
+
+    @staticmethod
+    def _is_temporary(error):
+        """Server-side hiccups worth one more try."""
+        return getattr(error, "code", None) in (500, 502, 503, 504)
 
     def _friendly_error(self, error):
         code = getattr(error, "code", None)
@@ -158,6 +175,8 @@ class GeminiGenerator(BaseQuestionGenerator):
 
         if code == 429 or "RESOURCE_EXHAUSTED" in message:
             return "The AI service is busy or the free quota is used up. Please wait a minute and try again."
+        if code in (500, 502, 503, 504) or "DEADLINE_EXCEEDED" in message or "UNAVAILABLE" in message:
+            return "The AI service is overloaded or too slow right now. Please wait a minute and try again."
         if code in (401, 403) or "API key" in message or "API_KEY_INVALID" in message:
             return "The Gemini API key was rejected. Check GEMINI_API_KEY in your .env file."
         if code == 404:

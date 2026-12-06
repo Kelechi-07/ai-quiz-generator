@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ document.filename }}{% endblock %}
+{% block content %}
+<a class="small text-decoration-none" href="{{ url_for('main.index') }}">&larr; All documents</a>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center my-3 gap-2">
+  <h1 class="h4 mb-0">{{ document.filename }}</h1>
+  <form method="post" action="{{ url_for('main.delete_document', doc_id=document.id) }}"
+        onsubmit="return confirm('Delete this document and all its questions?');">
+    <button class="btn btn-sm btn-outline-danger" type="submit">Delete document</button>
+  </form>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-6">
+    <div class="card shadow-sm h-100"><div class="card-body">
+      <h2 class="h6">Generate questions</h2>
+      <form method="post" action="{{ url_for('main.generate', doc_id=document.id) }}" onsubmit="startLoading(this)">
+        <div class="input-group mb-2">
+          <input class="form-control" type="number" name="count" value="{{ default_count }}" min="{{ min_q }}" max="{{ max_q }}">
+          <button class="btn btn-primary" type="submit">Generate</button>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="replace" value="1" id="replace">
+          <label class="form-check-label small" for="replace">Replace the existing questions</label>
+        </div>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm h-100"><div class="card-body">
+      <h2 class="h6">Rename document</h2>
+      <form method="post" action="{{ url_for('main.rename_document', doc_id=document.id) }}">
+        <div class="input-group">
+          <input class="form-control" type="text" name="filename" value="{{ document.filename }}" required>
+          <button class="btn btn-outline-secondary" type="submit">Save</button>
+        </div>
+      </form>
+    </div></div>
+  </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+  <h2 class="h5 mb-0">Questions ({{ questions|length }})</h2>
+  {% if questions %}
+    <button class="btn btn-sm btn-outline-secondary" type="button" onclick="toggleAnswers(this)">Show answers</button>
+  {% endif %}
+</div>
+
+{% for q in questions %}
+  <div class="card shadow-sm mb-3">
+    <div class="card-body">
+      <h3 class="h6">{{ loop.index }}. {{ q.text }}</h3>
+      <ul class="list-unstyled mb-2">
+        {% for letter in ['A', 'B', 'C', 'D'] %}
+          <li><strong>{{ letter }})</strong> {{ q.options[letter] }}</li>
+        {% endfor %}
+      </ul>
+      <div class="answer-box alert alert-success py-2 small d-none">
+        <strong>Answer: {{ q.correct_answer }}</strong>
+        {% if q.explanation %} &mdash; {{ q.explanation }}{% endif %}
+      </div>
+      <div class="d-flex gap-2">
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.edit_question', question_id=q.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('main.delete_question', question_id=q.id) }}"
+              onsubmit="return confirm('Delete this question?');">
+          <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+        </form>
+      </div>
+    </div>
+  </div>
+{% else %}
+  <p class="text-muted">No questions yet. Use "Generate questions" above.</p>
+{% endfor %}
+
+<script>
+let answersShown = false;
+function toggleAnswers(btn) {
+  answersShown = !answersShown;
+  document.querySelectorAll('.answer-box').forEach(function (el) {
+    el.classList.toggle('d-none', !answersShown);
+  });
+  btn.textContent = answersShown ? 'Hide answers' : 'Show answers';
+}
+function startLoading(form) {
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true;
+  btn.textContent = 'Generating...';
+}
+</script>
+{% endblock %}
