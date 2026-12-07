@@ -127,28 +127,40 @@ class BaseQuestionGenerator(ABC):
 
 
 class GeminiGenerator(BaseQuestionGenerator):
-    """Generates questions with Google's Gemini API."""
+    """Generates questions with Google's Gemini API.
 
-    API_ATTEMPTS = 2  # one automatic retry when Google's servers hiccup
+    If the first model is overloaded or missing, the next one is tried.
+    """
+
+    ATTEMPT_TIMEOUT_MS = 45000  # per model, so all models fit in one request
+    DEFAULT_FALLBACKS = "gemini-3.5-flash-lite,gemini-3.7-flash"
 
     def __init__(self, api_key=None, model=None):
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
-        self.model = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
         if not self.api_key:
             raise GenerationError(
                 "GEMINI_API_KEY is missing. Add it to your .env file.")
+
+        primary = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
+        fallbacks = os.getenv("GEMINI_FALLBACK_MODELS", self.DEFAULT_FALLBACKS)
+        self.models = [primary]
+        for name in fallbacks.split(","):
+            name = name.strip()
+            if name and name not in self.models:
+                self.models.append(name)
+        self.model = primary
+
         self.client = genai.Client(
             api_key=self.api_key,
-            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
+            http_options=types.HttpOptions(timeout=self.ATTEMPT_TIMEOUT_MS),
         )
 
     def _call_ai(self, prompt):
-        import time
-
-        for attempt in range(1, self.API_ATTEMPTS + 1):
+        last_error = None
+        for model in self.models:
             try:
                 response = self.client.models.generate_content(
-                    model=self.model,
+                    model=model,
                     contents=prompt,
                     config=types.GenerateContentConfig(
                         temperature=0.4,
@@ -158,15 +170,18 @@ class GeminiGenerator(BaseQuestionGenerator):
                 )
                 return response.text or ""
             except Exception as error:
-                if attempt < self.API_ATTEMPTS and self._is_temporary(error):
-                    time.sleep(3)
-                    continue
-                raise GenerationError(self._friendly_error(error)) from error
+                last_error = error
+                if not self._can_try_next_model(error):
+                    break
+        raise GenerationError(self._friendly_error(last_error)) from last_error
 
     @staticmethod
-    def _is_temporary(error):
-        """Server-side hiccups worth one more try."""
-        return getattr(error, "code", None) in (500, 502, 503, 504)
+    def _can_try_next_model(error):
+        """Overload, quota, timeout or missing model: another model may work.
+        A rejected API key will fail on every model, so stop there."""
+        code = getattr(error, "code", None)
+        return (code in (404, 429, 500, 502, 503, 504)
+                or "Timeout" in type(error).__name__)
 
     def _friendly_error(self, error):
         code = getattr(error, "code", None)
