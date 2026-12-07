@@ -1,8 +1,13 @@
+import io
 import os
 import uuid
 
 from flask import (Blueprint, abort, current_app, flash, redirect,
-                   render_template, request, url_for)
+                   render_template, request, send_file, url_for)
+from werkzeug.utils import secure_filename
+
+from app.exporter import questions_to_csv, questions_to_docx
+
 
 from app.generator import GenerationError
 from app.models import Document
@@ -178,3 +183,33 @@ def delete_question(question_id):
     get_db().delete_question(question_id)
     flash("Question deleted.", "success")
     return redirect(url_for("main.view_document", doc_id=question.document_id))
+
+    # ---------- Export ----------
+@bp.route("/document/<int:doc_id>/export/<fmt>")
+def export_document(doc_id, fmt):
+    document = get_document_or_404(doc_id)
+    if fmt not in ("docx", "csv"):
+        abort(404)
+
+    questions = get_db().get_questions(doc_id)
+    if not questions:
+        flash("There are no questions to export yet.", "warning")
+        return redirect(url_for("main.view_document", doc_id=doc_id))
+
+    title = os.path.splitext(document.filename)[0] or "Quiz"
+    base = secure_filename(title) or "quiz"
+
+    if fmt == "csv":
+        data = questions_to_csv(questions)
+        mimetype = "text/csv"
+        filename = f"{base}_questions.csv"
+    else:
+        with_answers = request.args.get("answers") == "1"
+        data = questions_to_docx(title, questions, include_answers=with_answers)
+        mimetype = ("application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document")
+        suffix = "quiz_with_answers" if with_answers else "quiz"
+        filename = f"{base}_{suffix}.docx"
+
+    return send_file(io.BytesIO(data), mimetype=mimetype,
+                     as_attachment=True, download_name=filename)

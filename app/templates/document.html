@@ -43,7 +43,12 @@
 <div class="d-flex justify-content-between align-items-center mb-2">
   <h2 class="h5 mb-0">Questions ({{ questions|length }})</h2>
   {% if questions %}
-    <button class="btn btn-sm btn-outline-secondary" type="button" onclick="toggleAnswers(this)">Show answers</button>
+        <div class="d-flex gap-2 flex-wrap">
+      <button class="btn btn-sm btn-outline-secondary" type="button" onclick="toggleAnswers(this)">Show answers</button>
+      <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.export_document', doc_id=document.id, fmt='docx') }}">Word</a>
+      <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.export_document', doc_id=document.id, fmt='docx', answers=1) }}">Word + answers</a>
+      <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.export_document', doc_id=document.id, fmt='csv') }}">CSV</a>
+    </div>
   {% endif %}
 </div>
 
