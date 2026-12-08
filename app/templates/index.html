@@ -2,85 +2,99 @@
 
 {% block hero %}
 <section class="hero">
-  <div class="container text-center">
-    <span class="eyebrow">AI-powered study tool</span>
-    <h1>Turn your notes into a <span>ready-to-use quiz</span></h1>
-    <p class="lead">Upload your lecture notes and get multiple-choice questions with answers and explanations in seconds. Review them, edit them and export.</p>
-    <div class="chips">
-      <span class="chip">PDF</span><span class="chip">Word</span><span class="chip">TXT</span>
-      <span class="chip">Up to 20 questions</span><span class="chip">Export to Word &amp; CSV</span>
-    </div>
+  <div class="container">
+    <span class="pill"><i></i> Powered by Google Gemini</span>
+    <h1>Turn your notes into a <em>quiz</em> in seconds</h1>
+    <p class="lead">Upload your lecture notes. Get multiple-choice questions with answers and explanations. Review, edit and export.</p>
 
-    <div class="card upload-card"><div class="card-body">
-      <form method="post" action="{{ url_for('main.upload') }}" enctype="multipart/form-data" onsubmit="startLoading(this)">
-        <div class="row g-3 align-items-end">
-          <div class="col-md-6">
-            <label class="form-label" for="file">Notes file (PDF, DOCX or TXT, max 5 MB)</label>
-            <input class="form-control" type="file" id="file" name="file" accept=".pdf,.docx,.txt" required>
-          </div>
-          <div class="col-6 col-md-2">
-            <label class="form-label" for="count">Questions</label>
-            <input class="form-control" type="number" id="count" name="count" value="{{ default_count }}" min="{{ min_q }}" max="{{ max_q }}">
-          </div>
-          <div class="col-6 col-md-4">
-            <button class="btn btn-primary w-100" type="submit" id="submit-btn">Generate quiz</button>
-          </div>
+    <form class="composer" method="post" action="{{ url_for('main.upload') }}" enctype="multipart/form-data" onsubmit="startLoading(this)">
+      <label class="dropzone" id="dropzone" for="file">
+        <span class="dz-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        </span>
+        <span>
+          <span class="dz-title d-block" id="dz-title">Drop your notes here or click to browse</span>
+          <span class="dz-sub d-block" id="dz-sub">PDF, DOCX or TXT &middot; up to 5 MB</span>
+        </span>
+        <input type="file" id="file" name="file" accept=".pdf,.docx,.txt" required>
+      </label>
+      <div class="composer-bar">
+        <div class="d-flex align-items-center">
+          <span class="bar-label">Questions</span>
+          <span class="stepper">
+            <button type="button" data-step="-1" aria-label="Fewer questions">&minus;</button>
+            <input type="number" id="count" name="count" value="{{ default_count }}" min="{{ min_q }}" max="{{ max_q }}" aria-label="Number of questions">
+            <button type="button" data-step="1" aria-label="More questions">+</button>
+          </span>
         </div>
-      </form>
-    </div></div>
+        <button class="send" type="submit" id="submit-btn">
+          Generate quiz
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </form>
+    <p class="fine">Your file is read once and deleted &mdash; only the text is kept.</p>
   </div>
 </section>
 {% endblock %}
 
 {% block content %}
-<h2 class="section-title mb-3">How it works</h2>
-<div class="row g-3 mb-5">
-  <div class="col-md-4"><div class="card step">
-    <div class="step-num">1</div><h3>Upload your notes</h3><p>Drop in a PDF, Word or text file. Only the text is kept.</p>
-  </div></div>
-  <div class="col-md-4"><div class="card step">
-    <div class="step-num">2</div><h3>AI writes the quiz</h3><p>Gemini creates questions, four options, the answer and an explanation.</p>
-  </div></div>
-  <div class="col-md-4"><div class="card step">
-    <div class="step-num">3</div><h3>Review and export</h3><p>Edit anything you like, then download a Word paper or a CSV file.</p>
-  </div></div>
+<div class="how">
+  <div><div class="n">1</div><h3>Upload</h3><p>Drop in a PDF, Word or text file of your notes.</p></div>
+  <div><div class="n">2</div><h3>Generate</h3><p>AI writes the questions, four options and an explanation each.</p></div>
+  <div><div class="n">3</div><h3>Review &amp; export</h3><p>Edit anything, then download a Word paper or a CSV file.</p></div>
 </div>
 
-<h2 class="section-title mb-3">Your documents</h2>
+<h2 class="section-title">Your documents</h2>
 {% if documents %}
-  <div class="row g-3">
+  <div class="doc-list">
     {% for doc in documents %}
-      <div class="col-md-6">
-        <div class="card doc-card">
-          <div class="doc-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg>
-          </div>
-          <div class="flex-grow-1" style="min-width:0">
-            <a class="doc-name" href="{{ url_for('main.view_document', doc_id=doc.id) }}">{{ doc.filename }}</a>
-            <div class="doc-meta">Uploaded {{ doc.uploaded_at.replace('T', ' at ') }}</div>
-          </div>
-          <div class="d-flex gap-2">
-            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.view_document', doc_id=doc.id) }}">Open</a>
-            <form method="post" action="{{ url_for('main.delete_document', doc_id=doc.id) }}"
-                  onsubmit="return confirm('Delete this document and all its questions?');">
-              <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
-            </form>
-          </div>
+      <div class="doc-row">
+        <div class="doc-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg>
+        </div>
+        <div class="flex-grow-1" style="min-width:0">
+          <a class="doc-name" href="{{ url_for('main.view_document', doc_id=doc.id) }}">{{ doc.filename }}</a>
+          <div class="doc-meta">Uploaded {{ doc.uploaded_at.replace('T', ' at ') }}</div>
+        </div>
+        <div class="d-flex gap-2">
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.view_document', doc_id=doc.id) }}">Open</a>
+          <form method="post" action="{{ url_for('main.delete_document', doc_id=doc.id) }}"
+                onsubmit="return confirm('Delete this document and all its questions?');">
+            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+          </form>
         </div>
       </div>
     {% endfor %}
   </div>
 {% else %}
-  <div class="empty-state">
-    <strong>No documents yet</strong><br>Upload your first set of notes above to create a quiz.
-  </div>
+  <div class="empty-state"><strong>No documents yet</strong><br>Upload your first set of notes above to create a quiz.</div>
 {% endif %}
 
 <script>
+(function () {
+  var input = document.getElementById('file'), zone = document.getElementById('dropzone');
+  input.addEventListener('change', function () {
+    var f = input.files[0];
+    if (!f) { return; }
+    document.getElementById('dz-title').textContent = f.name;
+    document.getElementById('dz-sub').textContent = (f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB') + ' \u00b7 ready to generate';
+    zone.classList.add('has-file');
+  });
+  ['dragenter', 'dragover'].forEach(function (e) { zone.addEventListener(e, function () { zone.classList.add('is-over'); }); });
+  ['dragleave', 'drop'].forEach(function (e) { zone.addEventListener(e, function () { zone.classList.remove('is-over'); }); });
+  document.querySelectorAll('[data-step]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var n = document.getElementById('count');
+      var v = (parseInt(n.value, 10) || 5) + parseInt(b.dataset.step, 10);
+      n.value = Math.max(parseInt(n.min, 10), Math.min(parseInt(n.max, 10), v));
+    });
+  });
+})();
 function startLoading(form) {
-  const btn = form.querySelector('button[type=submit]');
+  var btn = form.querySelector('button[type=submit]');
   btn.disabled = true;
-  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Generating...';
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Generating\u2026';
 }
 </script>
 {% endblock %}

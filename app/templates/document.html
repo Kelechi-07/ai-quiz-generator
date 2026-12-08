@@ -1,96 +1,112 @@
 {% extends "base.html" %}
 {% block title %}{{ document.filename }}{% endblock %}
 {% block content %}
-<a class="small text-decoration-none" href="{{ url_for('main.index') }}">&larr; All documents</a>
+<a class="back" href="{{ url_for('main.index') }}">&larr; All documents</a>
+<h1 class="display page-title">{{ document.filename }}</h1>
+<p class="page-sub">{{ questions|length }} question{{ '' if questions|length == 1 else 's' }} &middot; Uploaded {{ document.uploaded_at.replace('T', ' at ') }}</p>
 
-<div class="d-flex flex-wrap justify-content-between align-items-center my-3 gap-2">
-  <h1 class="h4 mb-0">{{ document.filename }}</h1>
-  <form method="post" action="{{ url_for('main.delete_document', doc_id=document.id) }}"
-        onsubmit="return confirm('Delete this document and all its questions?');">
-    <button class="btn btn-sm btn-outline-danger" type="submit">Delete document</button>
-  </form>
-</div>
-
-<div class="row g-3 mb-4">
-  <div class="col-md-6">
-    <div class="card shadow-sm h-100"><div class="card-body">
-      <h2 class="h6">Generate questions</h2>
-      <form method="post" action="{{ url_for('main.generate', doc_id=document.id) }}" onsubmit="startLoading(this)">
-        <div class="input-group mb-2">
-          <input class="form-control" type="number" name="count" value="{{ default_count }}" min="{{ min_q }}" max="{{ max_q }}">
-          <button class="btn btn-primary" type="submit">Generate</button>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="replace" value="1" id="replace">
-          <label class="form-check-label small" for="replace">Replace the existing questions</label>
-        </div>
-      </form>
-    </div></div>
-  </div>
-  <div class="col-md-6">
-    <div class="card shadow-sm h-100"><div class="card-body">
-      <h2 class="h6">Rename document</h2>
-      <form method="post" action="{{ url_for('main.rename_document', doc_id=document.id) }}">
-        <div class="input-group">
-          <input class="form-control" type="text" name="filename" value="{{ document.filename }}" required>
-          <button class="btn btn-outline-secondary" type="submit">Save</button>
-        </div>
-      </form>
-    </div></div>
-  </div>
-</div>
-
-<div class="d-flex justify-content-between align-items-center mb-2">
-  <h2 class="h5 mb-0">Questions ({{ questions|length }})</h2>
-  {% if questions %}
-        <div class="d-flex gap-2 flex-wrap">
-      <button class="btn btn-sm btn-outline-secondary" type="button" onclick="toggleAnswers(this)">Show answers</button>
-      <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.export_document', doc_id=document.id, fmt='docx') }}">Word</a>
-      <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.export_document', doc_id=document.id, fmt='docx', answers=1) }}">Word + answers</a>
-      <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.export_document', doc_id=document.id, fmt='csv') }}">CSV</a>
+<details class="panel" {% if not questions %}open{% endif %}>
+  <summary>Generate questions</summary>
+  <form class="panel-body" method="post" action="{{ url_for('main.generate', doc_id=document.id) }}" onsubmit="startLoading(this)">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <span class="stepper">
+        <button type="button" data-step="-1" aria-label="Fewer questions">&minus;</button>
+        <input type="number" id="count" name="count" value="{{ default_count }}" min="{{ min_q }}" max="{{ max_q }}" aria-label="Number of questions">
+        <button type="button" data-step="1" aria-label="More questions">+</button>
+      </span>
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="replace" value="1" id="replace">
+        <label class="form-check-label small" for="replace">Replace the existing questions</label>
+      </div>
+      <button class="btn btn-primary btn-sm ms-auto" type="submit">Generate</button>
     </div>
-  {% endif %}
+  </form>
+</details>
+
+<details class="panel">
+  <summary>Rename or delete this document</summary>
+  <div class="panel-body">
+    <form method="post" action="{{ url_for('main.rename_document', doc_id=document.id) }}" class="mb-3">
+      <div class="input-group">
+        <input class="form-control" type="text" name="filename" value="{{ document.filename }}" required aria-label="Document name">
+        <button class="btn btn-outline-secondary" type="submit">Save name</button>
+      </div>
+    </form>
+    <form method="post" action="{{ url_for('main.delete_document', doc_id=document.id) }}"
+          onsubmit="return confirm('Delete this document and all its questions?');">
+      <button class="btn btn-outline-danger btn-sm" type="submit">Delete document</button>
+    </form>
+  </div>
+</details>
+
+{% if questions %}
+<div class="toolbar">
+  <h2 class="section-title">Questions</h2>
+  <div class="toolbar-actions">
+    <button class="btn btn-outline-secondary btn-sm" type="button" onclick="toggleAll(this)">Show all answers</button>
+    <div class="dropdown">
+      <button class="btn btn-primary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Export</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="{{ url_for('main.export_document', doc_id=document.id, fmt='docx') }}">Word &middot; questions only</a></li>
+        <li><a class="dropdown-item" href="{{ url_for('main.export_document', doc_id=document.id, fmt='docx', answers=1) }}">Word &middot; with answer key</a></li>
+        <li><a class="dropdown-item" href="{{ url_for('main.export_document', doc_id=document.id, fmt='csv') }}">CSV spreadsheet</a></li>
+      </ul>
+    </div>
+  </div>
 </div>
+{% endif %}
 
 {% for q in questions %}
-  <div class="card shadow-sm mb-3">
-    <div class="card-body">
-      <h3 class="h6">{{ loop.index }}. {{ q.text }}</h3>
-      <ul class="list-unstyled mb-2">
-        {% for letter in ['A', 'B', 'C', 'D'] %}
-          <li><strong>{{ letter }})</strong> {{ q.options[letter] }}</li>
-        {% endfor %}
-      </ul>
-      <div class="answer-box alert alert-success py-2 small d-none">
-        <strong>Answer: {{ q.correct_answer }}</strong>
-        {% if q.explanation %} &mdash; {{ q.explanation }}{% endif %}
-      </div>
-      <div class="d-flex gap-2">
-        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.edit_question', question_id=q.id) }}">Edit</a>
-        <form method="post" action="{{ url_for('main.delete_question', question_id=q.id) }}"
-              onsubmit="return confirm('Delete this question?');">
-          <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
-        </form>
-      </div>
+  <article class="q-card">
+    <div class="q-label">Question {{ loop.index }}</div>
+    <h3 class="q-text">{{ q.text }}</h3>
+    <ul class="opts">
+      {% for letter in ['A', 'B', 'C', 'D'] %}
+        <li class="opt{% if letter == q.correct_answer %} is-correct{% endif %}">
+          <span class="opt-letter">{{ letter }}</span><span>{{ q.options[letter] }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    <div class="q-answer"><strong>Answer: {{ q.correct_answer }}</strong>{% if q.explanation %} &mdash; {{ q.explanation }}{% endif %}</div>
+    <div class="q-actions">
+      <button class="btn btn-outline-secondary btn-sm reveal-btn" type="button" onclick="reveal(this)">Reveal answer</button>
+      <span class="spacer"></span>
+      <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('main.edit_question', question_id=q.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('main.delete_question', question_id=q.id) }}" onsubmit="return confirm('Delete this question?');">
+        <button class="btn btn-outline-danger btn-sm" type="submit">Delete</button>
+      </form>
     </div>
-  </div>
+  </article>
 {% else %}
-  <p class="text-muted">No questions yet. Use "Generate questions" above.</p>
+  <div class="empty-state">No questions yet. Open "Generate questions" above to create some.</div>
 {% endfor %}
 
 <script>
-let answersShown = false;
-function toggleAnswers(btn) {
-  answersShown = !answersShown;
-  document.querySelectorAll('.answer-box').forEach(function (el) {
-    el.classList.toggle('d-none', !answersShown);
-  });
-  btn.textContent = answersShown ? 'Hide answers' : 'Show answers';
+function reveal(btn) {
+  var on = btn.closest('.q-card').classList.toggle('revealed');
+  btn.textContent = on ? 'Hide answer' : 'Reveal answer';
 }
+var allShown = false;
+function toggleAll(btn) {
+  allShown = !allShown;
+  document.querySelectorAll('.q-card').forEach(function (card) {
+    card.classList.toggle('revealed', allShown);
+    var b = card.querySelector('.reveal-btn');
+    if (b) { b.textContent = allShown ? 'Hide answer' : 'Reveal answer'; }
+  });
+  btn.textContent = allShown ? 'Hide all answers' : 'Show all answers';
+}
+document.querySelectorAll('[data-step]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var n = document.getElementById('count');
+    var v = (parseInt(n.value, 10) || 5) + parseInt(b.dataset.step, 10);
+    n.value = Math.max(parseInt(n.min, 10), Math.min(parseInt(n.max, 10), v));
+  });
+});
 function startLoading(form) {
-  const btn = form.querySelector('button[type=submit]');
+  var btn = form.querySelector('button[type=submit]');
   btn.disabled = true;
-  btn.textContent = 'Generating...';
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Generating\u2026';
 }
 </script>
 {% endblock %}
