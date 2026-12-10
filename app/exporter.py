@@ -20,14 +20,15 @@ def questions_to_csv(questions):
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer)
     writer.writerow(["No", "Question", "Option A", "Option B", "Option C",
-                     "Option D", "Correct Answer", "Explanation"])
+                     "Option D", "Correct Answer", "Explanation", "Source"])
     for number, q in enumerate(questions, start=1):
         writer.writerow([
             number,
             _safe_cell(q.text),
-            *(_safe_cell(q.options[letter]) for letter in LETTERS),
+            *(_safe_cell(q.options.get(letter, "")) for letter in LETTERS),
             q.correct_answer,
             _safe_cell(q.explanation),
+            _safe_cell(q.source),
         ])
     return buffer.getvalue().encode("utf-8-sig")
 
@@ -39,13 +40,13 @@ def questions_to_docx(title, questions, include_answers=False):
     """
     doc = DocxDocument()
     doc.add_heading(title, level=1)
-    doc.add_paragraph(f"{len(questions)} multiple-choice questions")
+    doc.add_paragraph(f"{len(questions)} questions")
 
     for number, q in enumerate(questions, start=1):
         paragraph = doc.add_paragraph()
         paragraph.add_run(f"{number}. {q.text}").bold = True
-        for letter in LETTERS:
-            option = doc.add_paragraph(f"{letter}) {q.options[letter]}")
+        for letter, text in sorted(q.options.items()):
+            option = doc.add_paragraph(f"{letter}) {text}")
             option.paragraph_format.left_indent = Cm(1)
             option.paragraph_format.space_after = 0
 

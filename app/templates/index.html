@@ -1,23 +1,54 @@
 {% extends "base.html" %}
+{% set type_labels = {'multiple_choice': 'Multiple choice', 'true_false': 'True or false', 'mixed': 'Mixed'} %}
 
 {% block hero %}
 <section class="hero">
   <div class="container">
     <span class="pill"><i></i> Powered by Google Gemini</span>
     <h1>Turn your notes into a <em>quiz</em> in seconds</h1>
-    <p class="lead">Upload your lecture notes. Get multiple-choice questions with answers and explanations. Review, edit and export.</p>
+    <p class="lead">Upload or paste your lecture notes. Get questions with answers and explanations, then practise with them, flip flashcards and share the quiz.</p>
 
     <form class="composer" method="post" action="{{ url_for('main.upload') }}" enctype="multipart/form-data" onsubmit="startLoading(this)">
-      <label class="dropzone" id="dropzone" for="file">
-        <span class="dz-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-        </span>
-        <span>
-          <span class="dz-title d-block" id="dz-title">Drop your notes here or click to browse</span>
-          <span class="dz-sub d-block" id="dz-sub">PDF, DOCX or TXT &middot; up to 5 MB</span>
-        </span>
-        <input type="file" id="file" name="file" accept=".pdf,.docx,.txt" required>
-      </label>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab is-active" data-pane="pane-file">Upload a file</button>
+        <button type="button" class="tab" data-pane="pane-text">Paste text</button>
+      </div>
+
+      <div class="pane" id="pane-file">
+        <label class="dropzone" id="dropzone" for="file">
+          <span class="dz-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          </span>
+          <span>
+            <span class="dz-title d-block" id="dz-title">Drop your notes here or click to browse</span>
+            <span class="dz-sub d-block" id="dz-sub">PDF, DOCX or TXT &middot; up to 5 MB</span>
+          </span>
+          <input type="file" id="file" name="file" accept=".pdf,.docx,.txt">
+        </label>
+      </div>
+
+      <div class="pane" id="pane-text" hidden>
+        <input class="form-control mb-2" type="text" name="title" maxlength="80" placeholder="Title (optional)" aria-label="Title">
+        <textarea class="form-control" id="pasted" name="pasted_text" rows="6" maxlength="{{ max_pasted }}" placeholder="Paste your notes here..." aria-label="Notes"></textarea>
+        <button type="button" class="link-btn" id="sample-btn">Try it with sample notes</button>
+      </div>
+
+      <details class="more">
+        <summary>More options</summary>
+        <div class="more-grid">
+          <div><label for="difficulty">Difficulty</label>
+            <select class="form-select" id="difficulty" name="difficulty">
+              {% for d in difficulties %}<option value="{{ d }}">{{ d|capitalize }}</option>{% endfor %}
+            </select></div>
+          <div><label for="qtype">Question type</label>
+            <select class="form-select" id="qtype" name="qtype">
+              {% for t in question_types %}<option value="{{ t }}">{{ type_labels[t] }}</option>{% endfor %}
+            </select></div>
+          <div><label for="focus">Focus on a topic</label>
+            <input class="form-control" type="text" id="focus" name="focus" maxlength="100" placeholder="Optional"></div>
+        </div>
+      </details>
+
       <div class="composer-bar">
         <div class="d-flex align-items-center">
           <span class="bar-label">Questions</span>
@@ -33,16 +64,16 @@
         </button>
       </div>
     </form>
-    <p class="fine">Your file is read once and deleted &mdash; only the text is kept.</p>
+    <p class="fine">Your documents are private to this browser. Uploaded files are read once and deleted &mdash; only the text is kept.</p>
   </div>
 </section>
 {% endblock %}
 
 {% block content %}
 <div class="how">
-  <div><div class="n">1</div><h3>Upload</h3><p>Drop in a PDF, Word or text file of your notes.</p></div>
-  <div><div class="n">2</div><h3>Generate</h3><p>AI writes the questions, four options and an explanation each.</p></div>
-  <div><div class="n">3</div><h3>Review &amp; export</h3><p>Edit anything, then download a Word paper or a CSV file.</p></div>
+  <div><div class="n">1</div><h3>Add your notes</h3><p>Upload a PDF, Word or text file, or just paste your notes.</p></div>
+  <div><div class="n">2</div><h3>Generate</h3><p>AI writes the questions, answers, explanations and the source quote from your notes.</p></div>
+  <div><div class="n">3</div><h3>Study &amp; share</h3><p>Practise with instant feedback, flip flashcards, export, or share a quiz link.</p></div>
 </div>
 
 <h2 class="section-title">Your documents</h2>
@@ -68,12 +99,29 @@
     {% endfor %}
   </div>
 {% else %}
-  <div class="empty-state"><strong>No documents yet</strong><br>Upload your first set of notes above to create a quiz.</div>
+  <div class="empty-state"><strong>No documents yet</strong><br>Upload or paste your first notes above to create a quiz.</div>
 {% endif %}
+
+<script type="text/plain" id="sample-text">Supply and demand
+
+Demand is the quantity of a good that consumers are willing and able to buy at a given price. The law of demand states that when the price of a good rises, the quantity demanded falls, if everything else stays the same.
+
+Supply is the quantity of a good that producers are willing to sell at a given price. The law of supply states that when the price rises, the quantity supplied also rises, because higher prices make production more profitable.
+
+The market equilibrium is the price at which the quantity demanded equals the quantity supplied. If the price is above equilibrium, there is a surplus, and sellers lower prices. If the price is below equilibrium, there is a shortage, and prices tend to rise.
+
+Elasticity measures how strongly the quantity demanded responds to a change in price. Necessities such as basic food have inelastic demand, while luxury goods have elastic demand.</script>
 
 <script>
 (function () {
   var input = document.getElementById('file'), zone = document.getElementById('dropzone');
+  var pasted = document.getElementById('pasted');
+  function resetFile() {
+    input.value = '';
+    zone.classList.remove('has-file');
+    document.getElementById('dz-title').textContent = 'Drop your notes here or click to browse';
+    document.getElementById('dz-sub').textContent = 'PDF, DOCX or TXT \u00b7 up to 5 MB';
+  }
   input.addEventListener('change', function () {
     var f = input.files[0];
     if (!f) { return; }
@@ -83,6 +131,19 @@
   });
   ['dragenter', 'dragover'].forEach(function (e) { zone.addEventListener(e, function () { zone.classList.add('is-over'); }); });
   ['dragleave', 'drop'].forEach(function (e) { zone.addEventListener(e, function () { zone.classList.remove('is-over'); }); });
+
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('is-active', t === tab); });
+      document.querySelectorAll('.pane').forEach(function (p) { p.hidden = p.id !== tab.dataset.pane; });
+      if (tab.dataset.pane === 'pane-text') { resetFile(); } else { pasted.value = ''; }
+    });
+  });
+  document.getElementById('sample-btn').addEventListener('click', function () {
+    var text = document.getElementById('sample-text').textContent.trim();
+    pasted.value = text;
+    document.querySelector('[name=title]').value = 'Sample: Supply and demand';
+  });
   document.querySelectorAll('[data-step]').forEach(function (b) {
     b.addEventListener('click', function () {
       var n = document.getElementById('count');

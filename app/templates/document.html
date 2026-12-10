@@ -1,14 +1,42 @@
 {% extends "base.html" %}
+{% set type_labels = {'multiple_choice': 'Multiple choice', 'true_false': 'True or false', 'mixed': 'Mixed'} %}
 {% block title %}{{ document.filename }}{% endblock %}
 {% block content %}
 <a class="back" href="{{ url_for('main.index') }}">&larr; All documents</a>
 <h1 class="display page-title">{{ document.filename }}</h1>
 <p class="page-sub">{{ questions|length }} question{{ '' if questions|length == 1 else 's' }} &middot; Uploaded {{ document.uploaded_at.replace('T', ' at ') }}</p>
 
+{% if questions %}
+<div class="study-actions">
+  <a class="btn btn-primary" href="{{ url_for('main.study', doc_id=document.id) }}">Practice quiz</a>
+  <a class="btn btn-outline-secondary" href="{{ url_for('main.study', doc_id=document.id, mode='flashcards') }}">Flashcards</a>
+</div>
+{% endif %}
+
+{% if attempts %}
+<div class="panel" style="padding: 1rem 1.2rem;">
+  <strong>Your practice scores</strong>
+  {% if best is not none %}<span class="text-muted"> &middot; best {{ (best * 100)|round|int }}%</span>{% endif %}
+  <div class="history">
+    {% for a in attempts %}
+      <span class="hist-chip{% if a.score == a.total %} good{% endif %}" title="{{ a.taken_at.replace('T', ' ') }}">{{ a.score }}/{{ a.total }}</span>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <details class="panel" {% if not questions %}open{% endif %}>
   <summary>Generate questions</summary>
   <form class="panel-body" method="post" action="{{ url_for('main.generate', doc_id=document.id) }}" onsubmit="startLoading(this)">
-    <div class="d-flex flex-wrap align-items-center gap-3">
+    <div class="more-grid" style="margin-top:0">
+      <div><label for="difficulty">Difficulty</label>
+        <select class="form-select" id="difficulty" name="difficulty">{% for d in difficulties %}<option value="{{ d }}">{{ d|capitalize }}</option>{% endfor %}</select></div>
+      <div><label for="qtype">Question type</label>
+        <select class="form-select" id="qtype" name="qtype">{% for t in question_types %}<option value="{{ t }}">{{ type_labels[t] }}</option>{% endfor %}</select></div>
+      <div><label for="focus">Focus on a topic</label>
+        <input class="form-control" type="text" id="focus" name="focus" maxlength="100" placeholder="Optional"></div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
       <span class="stepper">
         <button type="button" data-step="-1" aria-label="Fewer questions">&minus;</button>
         <input type="number" id="count" name="count" value="{{ default_count }}" min="{{ min_q }}" max="{{ max_q }}" aria-label="Number of questions">
@@ -21,6 +49,28 @@
       <button class="btn btn-primary btn-sm ms-auto" type="submit">Generate</button>
     </div>
   </form>
+</details>
+
+<details class="panel">
+  <summary>Share this quiz</summary>
+  <div class="panel-body">
+    {% if share_url %}
+      <p class="small text-muted">Anyone with this link can take the quiz (practice and flashcards only). They cannot edit or delete anything.</p>
+      <div class="share-box mb-2">
+        <input class="form-control" type="text" id="share-url" value="{{ share_url }}" readonly aria-label="Share link">
+        <button class="btn btn-outline-secondary btn-sm" type="button" onclick="copyShare(this)">Copy link</button>
+      </div>
+      <form method="post" action="{{ url_for('main.share_document', doc_id=document.id) }}">
+        <input type="hidden" name="action" value="stop">
+        <button class="btn btn-outline-danger btn-sm" type="submit">Stop sharing</button>
+      </form>
+    {% else %}
+      <p class="small text-muted">Create a read-only link so classmates can practise this quiz without being able to change it. The answers are visible to anyone with the link.</p>
+      <form method="post" action="{{ url_for('main.share_document', doc_id=document.id) }}">
+        <button class="btn btn-primary btn-sm" type="submit" {% if not questions %}disabled{% endif %}>Create share link</button>
+      </form>
+    {% endif %}
+  </div>
 </details>
 
 <details class="panel">
@@ -61,13 +111,14 @@
     <div class="q-label">Question {{ loop.index }}</div>
     <h3 class="q-text">{{ q.text }}</h3>
     <ul class="opts">
-      {% for letter in ['A', 'B', 'C', 'D'] %}
+      {% for letter, text in q.options.items() %}
         <li class="opt{% if letter == q.correct_answer %} is-correct{% endif %}">
-          <span class="opt-letter">{{ letter }}</span><span>{{ q.options[letter] }}</span>
+          <span class="opt-letter">{{ letter }}</span><span>{{ text }}</span>
         </li>
       {% endfor %}
     </ul>
-    <div class="q-answer"><strong>Answer: {{ q.correct_answer }}</strong>{% if q.explanation %} &mdash; {{ q.explanation }}{% endif %}</div>
+    <div class="q-answer"><strong>Answer: {{ q.correct_answer }}</strong>{% if q.explanation %} &mdash; {{ q.explanation }}{% endif %}
+      {% if q.source %}<div class="src">From your notes: &ldquo;{{ q.source }}&rdquo;</div>{% endif %}</div>
     <div class="q-actions">
       <button class="btn btn-outline-secondary btn-sm reveal-btn" type="button" onclick="reveal(this)">Reveal answer</button>
       <span class="spacer"></span>
@@ -95,6 +146,13 @@ function toggleAll(btn) {
     if (b) { b.textContent = allShown ? 'Hide answer' : 'Reveal answer'; }
   });
   btn.textContent = allShown ? 'Hide all answers' : 'Show all answers';
+}
+function copyShare(btn) {
+  var input = document.getElementById('share-url');
+  input.select();
+  try { navigator.clipboard.writeText(input.value); } catch (e) { document.execCommand('copy'); }
+  btn.textContent = 'Copied!';
+  setTimeout(function () { btn.textContent = 'Copy link'; }, 1800);
 }
 document.querySelectorAll('[data-step]').forEach(function (b) {
   b.addEventListener('click', function () {

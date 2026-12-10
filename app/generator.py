@@ -1,5 +1,6 @@
 import math
 import os
+import re
 from abc import ABC, abstractmethod
 
 from dotenv import load_dotenv
@@ -9,8 +10,9 @@ from google.genai import types
 from app.models import Question
 from app.parser import chunk_text
 from app.validators import (DEFAULT_QUESTIONS, ValidationError,
-                            validate_ai_questions, validate_question_count,
-                            validate_text_length)
+                            validate_ai_questions, validate_difficulty,
+                            validate_focus, validate_question_count,
+                            validate_question_type, validate_text_length)
 
 load_dotenv()
 
@@ -18,26 +20,39 @@ DEFAULT_MODEL = "gemini-3.8-flash"
 CHUNK_SIZE = 6000   # characters of notes sent per AI request
 MAX_CHUNKS = 4      # limit requests so the free quota lasts
 MAX_ATTEMPTS = 2    # retries when the AI returns unusable output
-REQUEST_TIMEOUT_MS = 90000 # give up on the AI after 90 seconds
 
-PROMPT_TEMPLATE = """You are an expert teacher writing a multiple-choice quiz.
+PROMPT_TEMPLATE = """You are an expert teacher writing a quiz.
 
-Using ONLY the study notes below, write exactly {count} multiple-choice questions.
+Using ONLY the study notes below, write exactly {count} questions.
+{difficulty_line}{focus_line}
+Question format:
+{type_rules}
 
 Rules:
-- Each question has exactly 4 options and exactly ONE correct option.
-- Make the wrong options plausible. Never use "all of the above" or "none of the above".
+- Make wrong options plausible. Never use "all of the above" or "none of the above".
 - Options must be plain text, without letters such as "A)" in front.
-- "answer" must be the letter of the correct option: A, B, C or D.
+- "answer" must be the letter of the correct option (A or B for true or false, A to D otherwise).
 - "explanation" must be one or two sentences saying why the answer is correct.
-- Test understanding of the ideas, not trivial details, and vary the difficulty.
-- Do not repeat questions.
+- "source" must be a short phrase (under 25 words) copied exactly from the notes that supports the answer.
+- Test understanding of the ideas, not trivial details. Do not repeat questions.
 
 STUDY NOTES:
 \"\"\"
 {notes}
 \"\"\"
 """
+
+TYPE_RULES = {
+    "multiple_choice": "- Every question is multiple choice with exactly 4 options and exactly ONE correct option.",
+    "true_false": '- Every question is a true or false statement with exactly 2 options: "True" and "False".',
+    "mixed": '- Use a mix: about half multiple choice with exactly 4 options, and about half true or false statements with exactly 2 options ("True" and "False").',
+}
+DIFFICULTY_LINES = {
+    "mixed": "Vary the difficulty.\n",
+    "easy": "Make the questions easy: recall of key facts and definitions.\n",
+    "medium": "Make the questions medium difficulty: understanding and applying ideas.\n",
+    "hard": "Make the questions hard: analysis, comparison and multi-step reasoning.\n",
+}
 
 RESPONSE_SCHEMA = {
     "type": "ARRAY",
@@ -48,14 +63,19 @@ RESPONSE_SCHEMA = {
             "options": {"type": "ARRAY", "items": {"type": "STRING"}},
             "answer": {"type": "STRING"},
             "explanation": {"type": "STRING"},
+            "source": {"type": "STRING"},
         },
-        "required": ["question", "options", "answer", "explanation"],
+        "required": ["question", "options", "answer", "explanation", "source"],
     },
 }
 
 
 class GenerationError(Exception):
     """Raised when questions cannot be generated."""
+
+
+def _normalise(text):
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
 class BaseQuestionGenerator(ABC):
@@ -66,8 +86,11 @@ class BaseQuestionGenerator(ABC):
         """Send the prompt to the AI and return its raw text reply."""
 
     @staticmethod
-    def build_prompt(notes, count):
-        return PROMPT_TEMPLATE.format(count=count, notes=notes)
+    def build_prompt(notes, count, difficulty="mixed", qtype="multiple_choice", focus=""):
+        focus_line = f'Focus mainly on this topic from the notes: "{focus}".\n' if focus else ""
+        return PROMPT_TEMPLATE.format(
+            count=count, notes=notes, focus_line=focus_line,
+            difficulty_line=DIFFICULTY_LINES[difficulty], type_rules=TYPE_RULES[qtype])
 
     @staticmethod
     def _select_chunks(chunks):
@@ -77,19 +100,34 @@ class BaseQuestionGenerator(ABC):
         step = (len(chunks) - 1) / (MAX_CHUNKS - 1)
         return [chunks[round(i * step)] for i in range(MAX_CHUNKS)]
 
-    def _questions_for_chunk(self, notes, count):
+    @staticmethod
+    def _source_in_notes(notes, source):
+        """A quoted source is only kept if it really appears in the notes."""
+        source = _normalise(source or "")
+        return len(source) >= 8 and source in _normalise(notes)
+
+    def _questions_for_chunk(self, notes, count, difficulty, qtype, focus):
         last_error = None
         for _ in range(MAX_ATTEMPTS):
-            raw = self._call_ai(self.build_prompt(notes, count))
+            raw = self._call_ai(self.build_prompt(notes, count, difficulty, qtype, focus))
             try:
-                return validate_ai_questions(raw)
+                items = validate_ai_questions(raw)
             except ValidationError as error:
                 last_error = error
+                continue
+            for item in items:
+                if not self._source_in_notes(notes, item.get("source", "")):
+                    item["source"] = ""  # drop invented quotes
+            return items
         raise last_error
 
-    def generate(self, document_id, text, count=DEFAULT_QUESTIONS):
+    def generate(self, document_id, text, count=DEFAULT_QUESTIONS,
+                 difficulty="mixed", qtype="multiple_choice", focus=""):
         """Return a list of validated Question objects for a document."""
         count = validate_question_count(count)
+        difficulty = validate_difficulty(difficulty)
+        qtype = validate_question_type(qtype)
+        focus = validate_focus(focus)
         validate_text_length(text)
 
         chunks = self._select_chunks(chunk_text(text, CHUNK_SIZE))
@@ -98,7 +136,7 @@ class BaseQuestionGenerator(ABC):
         results, seen, last_error = [], set(), None
         for chunk in chunks:
             try:
-                items = self._questions_for_chunk(chunk, per_chunk)
+                items = self._questions_for_chunk(chunk, per_chunk, difficulty, qtype, focus)
             except GenerationError as error:   # service problem: stop here
                 last_error = error
                 break

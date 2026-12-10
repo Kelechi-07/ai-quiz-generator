@@ -7,6 +7,9 @@ from werkzeug.utils import secure_filename
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 MIN_TEXT_LENGTH = 50
+MAX_PASTED_CHARS = 60000
+DIFFICULTIES = ("mixed", "easy", "medium", "hard")
+QUESTION_TYPES = ("multiple_choice", "true_false", "mixed")
 MIN_QUESTIONS = 1
 MAX_QUESTIONS = 20
 DEFAULT_QUESTIONS = 5
@@ -61,6 +64,40 @@ def validate_question_count(value):
     return count
 
 
+def validate_pasted_text(text):
+    """Check notes that were pasted instead of uploaded."""
+    text = (text or "").strip()
+    if len(text) > MAX_PASTED_CHARS:
+        raise ValidationError(
+            f"Pasted text is too long. Keep it under {MAX_PASTED_CHARS:,} characters.")
+    return text
+
+
+def validate_title(title):
+    """Name for pasted notes; falls back to a default."""
+    title = re.sub(r"\s+", " ", (title or "")).strip()[:80]
+    return title or "Pasted notes"
+
+
+def validate_difficulty(value):
+    value = (value or "mixed").strip().lower()
+    if value not in DIFFICULTIES:
+        raise ValidationError("Choose a valid difficulty.")
+    return value
+
+
+def validate_question_type(value):
+    value = (value or "multiple_choice").strip().lower()
+    if value not in QUESTION_TYPES:
+        raise ValidationError("Choose a valid question type.")
+    return value
+
+
+def validate_focus(value):
+    """Optional topic to concentrate on (kept short and on one line)."""
+    return re.sub(r"\s+", " ", (value or "")).strip()[:100]
+
+
 # ---------- AI output ----------
 def _load_json(raw):
     if not raw or not raw.strip():
@@ -81,22 +118,19 @@ def _load_json(raw):
 
 
 def _clean_options(options):
-    """Return {'A': ..., 'B': ..., 'C': ..., 'D': ...} or None."""
-    if isinstance(options, list) and len(options) == 4:
-        cleaned = {}
-        for letter, option in zip(LETTERS, options):
-            option = re.sub(r"^[A-Da-d][\).:]\s+", "", str(option).strip())
-            cleaned[letter] = option
-        options = cleaned
+    """Return {'A': ..., 'B': ...} (true/false) or A to D, or None."""
+    if isinstance(options, list) and len(options) in (2, 4):
+        options = {letter: re.sub(r"^[A-Da-d][\).:]\s+", "", str(option).strip())
+                   for letter, option in zip(LETTERS, options)}
     if not isinstance(options, dict):
         return None
 
     cleaned = {str(k).strip().upper(): str(v).strip() for k, v in options.items()}
-    if set(cleaned) != set(LETTERS) or any(not v for v in cleaned.values()):
+    if set(cleaned) not in ({"A", "B"}, set(LETTERS)) or any(not v for v in cleaned.values()):
         return None
-    if len(set(v.lower() for v in cleaned.values())) < 4:
+    if len({v.lower() for v in cleaned.values()}) < len(cleaned):
         return None  # duplicate options make a bad question
-    return cleaned
+    return dict(sorted(cleaned.items()))
 
 
 def _clean_answer(answer, options):
@@ -105,7 +139,7 @@ def _clean_answer(answer, options):
     if not answer:
         return None
     first = answer[:1].upper()
-    if first in LETTERS and (len(answer) == 1 or answer[1] in ").:- "):
+    if first in options and (len(answer) == 1 or answer[1] in ").:- "):
         return first
     for letter, option in options.items():
         if option.lower() == answer.lower():
@@ -144,6 +178,7 @@ def validate_ai_questions(raw_response):
             "options": options,
             "correct_answer": correct,
             "explanation": str(item.get("explanation") or "").strip(),
+            "source": str(item.get("source") or item.get("excerpt") or "").strip()[:300],
         })
 
     if not valid:

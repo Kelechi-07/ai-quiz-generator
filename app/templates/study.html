@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Flashcards' if mode == 'flashcards' else 'Practice' }} &middot; {{ document.filename }}{% endblock %}
+{% block content %}
+{% if back_url %}<a class="back" href="{{ back_url }}">&larr; Back to questions</a>{% endif %}
+<h1 class="display page-title">{{ document.filename }}</h1>
+{% if shared %}<div class="shared-note">You are viewing a shared quiz. Practise as often as you like; nothing here can be edited.</div>{% endif %}
+
+<div class="study-head">
+  <div class="segmented">
+    <a class="{{ 'is-active' if mode == 'practice' else '' }}" href="?mode=practice">Practice</a>
+    <a class="{{ 'is-active' if mode == 'flashcards' else '' }}" href="?mode=flashcards">Flashcards</a>
+  </div>
+  <span class="text-muted small">{{ questions|length }} question{{ '' if questions|length == 1 else 's' }}</span>
+</div>
+
+<div class="study-card"><div id="app" data-mode="{{ mode }}" data-save-url="{{ save_url }}"></div></div>
+<script id="qdata" type="application/json">{{ questions|tojson }}</script>
+<script>
+(function () {
+  var DATA = JSON.parse(document.getElementById('qdata').textContent);
+  var app = document.getElementById('app');
+  var MODE = app.dataset.mode;
+  var SAVE_URL = app.dataset.saveUrl;
+  var keyHandler = null;
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined) { e.textContent = text; }
+    return e;
+  }
+  function shuffled(list) {
+    var a = list.slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
+  function button(label, cls, onClick) {
+    var b = el('button', cls, label); b.type = 'button'; b.addEventListener('click', onClick); return b;
+  }
+  function sourceLine(q) {
+    if (!q.source) { return null; }
+    return el('p', 'src', 'From your notes: \u201c' + q.source + '\u201d');
+  }
+  document.addEventListener('keydown', function (e) {
+    if (keyHandler && !e.ctrlKey && !e.metaKey && !e.altKey) { keyHandler(e); }
+  });
+
+  /* ---------- Practice ---------- */
+  function practice(list, full) {
+    var idx = 0, score = 0, missed = [];
+
+    function show() {
+      app.innerHTML = '';
+      if (idx >= list.length) { summary(); return; }
+      var q = list[idx], locked = false;
+
+      var bar = el('div', 'progress-line'), fill = el('span');
+      fill.style.width = (idx / list.length * 100) + '%'; bar.appendChild(fill); app.appendChild(bar);
+      app.appendChild(el('div', 'q-label', 'Question ' + (idx + 1) + ' of ' + list.length));
+      app.appendChild(el('h2', 'study-q', q.text));
+
+      var box = el('div', 'choices'), fb = el('div', 'feedback');
+      var next = button(idx + 1 >= list.length ? 'See results' : 'Next question', 'btn btn-primary', function () { idx++; show(); });
+      next.style.display = 'none';
+
+      function choose(letter) {
+        if (locked) { return; }
+        locked = true;
+        var ok = letter === q.answer;
+        if (ok) { score++; } else { missed.push(q); }
+        box.querySelectorAll('.choice').forEach(function (b) {
+          b.disabled = true;
+          if (b.dataset.letter === q.answer) { b.classList.add('is-right'); }
+          else if (b.dataset.letter === letter) { b.classList.add('is-wrong'); }
+        });
+        fb.className = 'feedback show ' + (ok ? 'good' : 'bad');
+        fb.appendChild(el('strong', '', ok ? 'Correct.' : 'Not quite. The answer is ' + q.answer + '.'));
+        if (q.explanation) { fb.appendChild(el('p', '', q.explanation)); }
+        var s = sourceLine(q); if (s) { fb.appendChild(s); }
+        next.style.display = 'inline-flex'; next.focus();
+      }
+
+      Object.keys(q.options).sort().forEach(function (letter) {
+        var b = el('button', 'choice'); b.type = 'button'; b.dataset.letter = letter;
+        b.appendChild(el('span', 'opt-letter', letter)); b.appendChild(el('span', '', q.options[letter]));
+        b.addEventListener('click', function () { choose(letter); });
+        box.appendChild(b);
+      });
+      app.appendChild(box); app.appendChild(fb); app.appendChild(next);
+
+      keyHandler = function (e) {
+        var k = e.key.toLowerCase();
+        if (!locked && q.options[k.toUpperCase()] !== undefined && k.length === 1) { choose(k.toUpperCase()); }
+        else if (locked && (e.key === 'Enter' || e.key === 'ArrowRight')) { e.preventDefault(); next.click(); }
+      };
+    }
+
+    function summary() {
+      keyHandler = null;
+      var pct = Math.round(score / list.length * 100);
+      var box = el('div', 'summary');
+      box.appendChild(el('div', 'score-ring', pct + '%'));
+      box.appendChild(el('h2', 'display', score + ' of ' + list.length + ' correct'));
+      box.appendChild(el('p', 'text-muted', pct === 100 ? 'Perfect score!' : pct >= 70 ? 'Great work. A little more revision and you have it.' : 'Good start. Review the ones you missed and try again.'));
+      if (missed.length) {
+        var wrap = el('div', 'missed');
+        missed.forEach(function (q) {
+          var d = el('div'); d.appendChild(el('strong', '', q.text));
+          d.appendChild(el('div', 'text-muted', 'Answer ' + q.answer + ': ' + q.options[q.answer]));
+          wrap.appendChild(d);
+        });
+        box.appendChild(wrap);
+      }
+      var row = el('div', 'card-controls');
+      if (missed.length) { row.appendChild(button('Retry missed (' + missed.length + ')', 'btn btn-primary', function () { practice(shuffled(missed), false); })); }
+      row.appendChild(button('Start over', 'btn btn-outline-secondary', function () { practice(shuffled(DATA), true); }));
+      box.appendChild(row);
+      app.appendChild(box);
+      if (full && SAVE_URL) {
+        try { fetch(SAVE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ score: score, total: list.length }) }); } catch (e) {}
+      }
+    }
+    show();
+  }
+
+  /* ---------- Flashcards ---------- */
+  function flashcards(list) {
+    var idx = 0;
+    function show() {
+      app.innerHTML = '';
+      var q = list[idx];
+      app.appendChild(el('div', 'q-label', 'Card ' + (idx + 1) + ' of ' + list.length));
+      var card = el('div', 'flip'); card.tabIndex = 0; card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', 'Flip card');
+      var inner = el('div', 'flip-inner');
+      var front = el('div', 'flip-face flip-front'); front.appendChild(el('div', 'flip-hint', 'Question')); front.appendChild(el('div', 'flip-text', q.text));
+      var back = el('div', 'flip-face flip-back'); back.appendChild(el('div', 'flip-hint', 'Answer ' + q.answer));
+      back.appendChild(el('div', 'flip-text', q.options[q.answer]));
+      if (q.explanation) { back.appendChild(el('p', 'mt-3 mb-0', q.explanation)); }
+      var s = sourceLine(q); if (s) { back.appendChild(s); }
+      inner.appendChild(front); inner.appendChild(back); card.appendChild(inner); app.appendChild(card);
+      function flip() { card.classList.toggle('is-flipped'); }
+      card.addEventListener('click', flip);
+
+      var row = el('div', 'card-controls');
+      row.appendChild(button('Previous', 'btn btn-outline-secondary', function () { idx = (idx - 1 + list.length) % list.length; show(); }));
+      row.appendChild(button('Flip', 'btn btn-outline-secondary', flip));
+      row.appendChild(button('Next', 'btn btn-primary', function () { idx = (idx + 1) % list.length; show(); }));
+      row.appendChild(button('Shuffle', 'btn btn-outline-secondary', function () { list = shuffled(list); idx = 0; show(); }));
+      app.appendChild(row);
+
+      keyHandler = function (e) {
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); }
+        else if (e.key === 'ArrowRight') { idx = (idx + 1) % list.length; show(); }
+        else if (e.key === 'ArrowLeft') { idx = (idx - 1 + list.length) % list.length; show(); }
+      };
+    }
+    show();
+  }
+
+  if (MODE === 'flashcards') { flashcards(DATA.slice()); } else { practice(DATA.slice(), true); }
+})();
+</script>
+{% endblock %}

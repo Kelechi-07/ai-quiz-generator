@@ -1,20 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Edit question{% endblock %}
 {% block content %}
-<a class="small text-decoration-none" href="{{ url_for('main.view_document', doc_id=question.document_id) }}">&larr; Back to questions</a>
-<h1 class="h4 my-3">Edit question</h1>
+<a class="back" href="{{ url_for('main.view_document', doc_id=question.document_id) }}">&larr; Back to questions</a>
+<h1 class="display page-title">Edit question</h1>
 
-<form method="post" class="card shadow-sm"><div class="card-body">
+<form method="post" class="card"><div class="card-body">
   <div class="mb-3">
     <label class="form-label" for="text">Question</label>
     <textarea class="form-control" id="text" name="text" rows="3" required>{{ form.get('text', question.text) }}</textarea>
   </div>
 
-  {% for letter in ['A', 'B', 'C', 'D'] %}
+  {% for letter, text in question.options.items() %}
     <div class="mb-2">
       <label class="form-label" for="option_{{ letter|lower }}">Option {{ letter }}</label>
       <input class="form-control" type="text" id="option_{{ letter|lower }}" name="option_{{ letter|lower }}"
-             value="{{ form.get('option_' ~ letter|lower, question.options[letter]) }}" required>
+             value="{{ form.get('option_' ~ letter|lower, text) }}" required>
     </div>
   {% endfor %}
 
@@ -22,7 +22,7 @@
   <div class="mb-3 mt-3">
     <label class="form-label" for="correct_answer">Correct answer</label>
     <select class="form-select" id="correct_answer" name="correct_answer">
-      {% for letter in ['A', 'B', 'C', 'D'] %}
+      {% for letter in question.options %}
         <option value="{{ letter }}" {% if current == letter %}selected{% endif %}>{{ letter }}</option>
       {% endfor %}
     </select>
